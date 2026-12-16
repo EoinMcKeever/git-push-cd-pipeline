@@ -8,3 +8,8 @@ FastAPI
 Pytest
 Docker
 GitHub Actions
+
+# Deployment
+
+This application will be automatically deployed
+to a self-hosted server using GitHub Actions.

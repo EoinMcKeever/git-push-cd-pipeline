@@ -10,7 +10,9 @@ permissions:
 
 jobs:
   test:
+    name: Python and Docker validation
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
 
     steps:
       - name: Checkout repository
@@ -20,6 +22,7 @@ jobs:
         uses: actions/setup-python@v7
         with:
           python-version: "3.12"
+          cache: pip
 
       - name: Install dependencies
         run: |
@@ -28,3 +31,23 @@ jobs:
 
       - name: Run automated tests
         run: python -m pytest -v
+
+      - name: Validate Docker Compose configuration
+        run: docker compose config --quiet
+
+      - name: Build Docker image
+        run: docker compose build
+
+      - name: Start containers and wait for health checks
+        run: docker compose up -d --wait --wait-timeout 60
+
+      - name: Test HTTP endpoint
+        run: curl --fail --show-error http://127.0.0.1:8080/health
+
+      - name: Display container logs on failure
+        if: failure()
+        run: docker compose logs
+
+      - name: Clean up containers
+        if: always()
+        run: docker compose down

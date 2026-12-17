@@ -12,4 +12,4 @@ GitHub Actions
 # Deployment
 
 This application will be automatically deployed
-to a self-hosted server using GitHub Actions.
+to a server using GitHub Actions.

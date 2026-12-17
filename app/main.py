@@ -1,3 +1,4 @@
+import os
 from fastapi import FastAPI
 
 app = FastAPI(
@@ -10,7 +11,8 @@ app = FastAPI(
 def root():
     return {
         "message": "CI/CD application",
-        "version": app.version
+        "version": app.version,
+        "environment": os.getenv("APP_ENV", "development")
     }
 
 

@@ -4,6 +4,9 @@ on:
   push:
     branches:
       - main
+concurrency:
+  group: release-main
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -75,3 +78,16 @@ jobs:
       - name: Clean up
         if: always()
         run: docker compose down
+
+      - name: Promote successful image to stable
+        if: success() && github.ref == 'refs/heads/main'
+        run: |
+          CURRENT_MAIN=$(git ls-remote origin refs/heads/main | cut -f1)
+
+          if [ "$GITHUB_SHA" != "$CURRENT_MAIN" ]; then
+            echo "Main has moved on. Skipping promotion."
+            exit 0
+          fi
+
+          docker tag "$IMAGE_NAME:$IMAGE_TAG" "$IMAGE_NAME:stable"
+          docker push "$IMAGE_NAME:stable"

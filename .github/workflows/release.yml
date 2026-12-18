@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+
 concurrency:
   group: release-main
   cancel-in-progress: true
@@ -21,6 +22,9 @@ jobs:
     name: Test, build and publish
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+
+    outputs:
+      promoted: ${{ steps.promote.outputs.promoted }}
 
     steps:
       - name: Checkout repository
@@ -52,6 +56,9 @@ jobs:
       - name: Test application endpoint
         run: curl --fail --show-error http://127.0.0.1:8080/health
 
+      - name: Test health check from inside the container
+        run: docker compose exec -T api curl -fsS http://localhost:8000/health
+
       - name: Tag tested Docker image
         run: |
           IMAGE_ID=$(docker compose images -q api)
@@ -80,14 +87,63 @@ jobs:
         run: docker compose down
 
       - name: Promote successful image to stable
+        id: promote
         if: success() && github.ref == 'refs/heads/main'
         run: |
-          CURRENT_MAIN=$(git ls-remote origin refs/heads/main | cut -f1)
+          set -euo pipefail
+          CURRENT_MAIN=$(git ls-remote --exit-code origin refs/heads/main | cut -f1)
 
           if [ "$GITHUB_SHA" != "$CURRENT_MAIN" ]; then
             echo "Main has moved on. Skipping promotion."
+            echo "promoted=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
           docker tag "$IMAGE_NAME:$IMAGE_TAG" "$IMAGE_NAME:stable"
           docker push "$IMAGE_NAME:stable"
+          echo "promoted=true" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    name: Deploy to Coolify
+    needs: release
+    if: needs.release.outputs.promoted == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+
+    permissions:
+      id-token: write
+
+    steps:
+      - name: Connect to Tailscale
+        uses: tailscale/github-action@v4
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          audience: ${{ secrets.TS_AUDIENCE }}
+          tags: tag:ci
+
+      - name: Trigger Coolify deployment
+        env:
+          COOLIFY_URL: ${{ vars.COOLIFY_URL }}
+          COOLIFY_APP_UUID: ${{ vars.COOLIFY_APP_UUID }}
+          COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
+        run: |
+          set -euo pipefail
+          : "${COOLIFY_URL:?Missing COOLIFY_URL}"
+          : "${COOLIFY_APP_UUID:?Missing COOLIFY_APP_UUID}"
+          : "${COOLIFY_TOKEN:?Missing COOLIFY_TOKEN}"
+
+          PAYLOAD=$(jq -nc --arg uuid "$COOLIFY_APP_UUID" '{uuid: $uuid, force: false}')
+          RESPONSE=$(curl --fail-with-body --silent --show-error \
+            --proto '=https' --connect-timeout 15 --max-time 60 \
+            --request POST "${COOLIFY_URL%/}/api/v1/deploy" \
+            --header "Authorization: Bearer $COOLIFY_TOKEN" \
+            --header "Content-Type: application/json" \
+            --data "$PAYLOAD")
+
+          DEPLOYMENT_UUID=$(jq -er \
+            '.deployments[0].deployment_uuid | select(type == "string" and length > 0)' \
+            <<< "$RESPONSE") || {
+              echo "::error::Coolify returned no deployment UUID. Check its deployment history."
+              exit 1
+            }
+          echo "Coolify queued deployment $DEPLOYMENT_UUID"

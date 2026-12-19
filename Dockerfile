@@ -12,6 +12,11 @@ RUN python -m pip install --no-cache-dir -r requirements.txt
 
 COPY app/ ./app/
 
+ARG APP_REVISION=unknown
+ENV APP_REVISION=${APP_REVISION}
+
+LABEL org.opencontainers.image.revision="${APP_REVISION}"
+
 USER 10001:10001
 
 EXPOSE 8000

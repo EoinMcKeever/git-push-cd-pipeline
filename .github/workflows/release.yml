@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+  workflow_dispatch:
 
 concurrency:
   group: release-main
@@ -14,12 +15,14 @@ permissions:
   packages: write
 
 env:
-  IMAGE_NAME: ghcr.io/eoinmckeever/git-push-cd-pipeline
   IMAGE_TAG: sha-${{ github.sha }}
+  API_PORT: ${{ vars.API_PORT || '8080' }}
+  APP_REVISION: ${{ github.sha }}
 
 jobs:
   release:
     name: Test, build and publish
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
 
@@ -29,6 +32,12 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+
+      - name: Configure image name
+        run: |
+          IMAGE_NAME="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "IMAGE_NAME=$IMAGE_NAME" >> "$GITHUB_ENV"
+          echo "Target image: $IMAGE_NAME"
 
       - name: Set up Python
         uses: actions/setup-python@v7
@@ -41,50 +50,13 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
 
-      - name: Run automated tests
-        run: python -m pytest -v
+      - name: Validate application
+        run: bash scripts/validate.sh
 
-      - name: Validate Docker Compose
-        run: docker compose config --quiet
-
-      - name: Build Docker image
-        run: docker compose build api
-
-      - name: Start application
-        run: docker compose up -d --no-build --wait --wait-timeout 60
-
-      - name: Test application endpoint
-        run: curl --fail --show-error http://127.0.0.1:8080/health
-
-      - name: Test health check from inside the container
-        run: docker compose exec -T api curl -fsS http://localhost:8000/health
-
-      - name: Tag tested Docker image
-        run: |
-          IMAGE_ID=$(docker compose images -q api)
-          docker tag "$IMAGE_ID" "$IMAGE_NAME:$IMAGE_TAG"
-
-      - name: Authenticate with GHCR
+      - name: Publish validated Docker image
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          echo "$GHCR_TOKEN" | docker login ghcr.io \
-            --username "$GITHUB_ACTOR" \
-            --password-stdin
-
-      - name: Publish Docker image
-        run: docker push "$IMAGE_NAME:$IMAGE_TAG"
-
-      - name: Display published image
-        run: echo "$IMAGE_NAME:$IMAGE_TAG"
-
-      - name: Display logs on failure
-        if: failure()
-        run: docker compose logs
-
-      - name: Clean up
-        if: always()
-        run: docker compose down
+        run: bash scripts/publish.sh
 
       - name: Promote successful image to stable
         id: promote
@@ -106,7 +78,7 @@ jobs:
   deploy:
     name: Deploy to Coolify
     needs: release
-    if: needs.release.outputs.promoted == 'true'
+    if: needs.release.outputs.promoted == 'true' && vars.DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
 

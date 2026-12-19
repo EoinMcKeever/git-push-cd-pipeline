@@ -12,7 +12,8 @@ def root():
     return {
         "message": "Automatically deployed application",
         "version": app.version,
-        "environment": os.getenv("APP_ENV", "development")
+        "environment": os.getenv("APP_ENV", "development"),
+        "revision": os.getenv("APP_REVISION", "unknown")
     }
 
 

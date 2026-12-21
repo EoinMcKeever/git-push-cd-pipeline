@@ -1,0 +1,35 @@
+{
+  "hosts": {
+    "hosting-server": "100.64.0.1"
+  },
+  "tagOwners": {
+    "tag:ci": ["autogroup:admin"]
+  },
+  "grants": [
+    {
+      "src": ["autogroup:member"],
+      "dst": ["autogroup:self"],
+      "ip": ["*"]
+    },
+    {
+      "src": ["tag:ci"],
+      "dst": ["hosting-server"],
+      "ip": ["tcp:8443", "tcp:443"]
+    }
+  ],
+  "tests": [
+    {
+      "src": "tag:ci",
+      "proto": "tcp",
+      "accept": [
+        "hosting-server:8443",
+        "hosting-server:443"
+      ],
+      "deny": [
+        "hosting-server:22",
+        "hosting-server:8000",
+        "hosting-server:8001"
+      ]
+    }
+  ]
+}

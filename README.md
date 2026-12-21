@@ -139,17 +139,30 @@ Save the HTTPS address returned by Tailscale.
 
 Apply the Tailscale access policy described in the host installation guide.
 
-Create a Tailscale workload identity for your GitHub repository using the GitHub Actions OIDC issuer:
+In the [Tailscale admin console](https://login.tailscale.com/admin), open **Settings → Trust credentials** and choose **Credential → OpenID Connect**.
 
-```text
-https://token.actions.githubusercontent.com
+Install the [GitHub CLI](https://cli.github.com/) if needed, sign in with `gh auth login`, and find the repository and owner IDs from your new repository:
+
+```bash
+gh api 'repos/{owner}/{repo}' --jq '{name: .full_name, repository_id: .id, owner_id: .owner.id, created: .created_at}'
 ```
 
-Restrict the identity to the repository's main branch, grant auth key write permission and authorise `tag:ci`.
+Use these values when configuring the identity:
 
-Use the subject format provided by GitHub for your repository.
+| Setting | Value |
+|---|---|
+| Issuer | `https://token.actions.githubusercontent.com` |
+| Subject | `repo:OWNER@OWNER_ID/REPOSITORY@REPO_ID:ref:refs/heads/main` |
+| Permissions | Auth Keys: Write (Read is included) |
+| Tags | `tag:ci` |
 
-In Coolify, enable API access and create an API token with Read and Deploy permissions.
+Replace the placeholders with your own repository name, owner and numeric IDs. Repositories using GitHub's legacy OIDC subject format use `repo:OWNER/REPOSITORY:ref:refs/heads/main` instead. Use the actual subject format for your repository; do not broaden it to allow all repositories or branches.
+
+Save the **Client ID** and **Audience** displayed by Tailscale. These are used in step 7; a personal auth key is not needed.
+
+See the [Tailscale GitHub Action guide](https://tailscale.com/docs/integrations/github/github-action) and [GitHub OIDC subject formats](https://docs.github.com/en/actions/reference/security/oidc#immutable-subject-claims).
+
+In Coolify, enable API access and create an API token with Read and Deploy permissions. Save the token and the application UUID from the application settings. A Coolify deployment token is not the same as the GitHub registry token.
 
 ### 7. Configure GitHub Actions
 
@@ -182,7 +195,7 @@ COOLIFY_URL=https://host.tailnet.ts.net:8443
 APP_URL=https://host.tailnet.ts.net
 ```
 
-Replace these with your own addresses.
+Replace these with your own addresses. Set `DEPLOY_ENABLED` to `true` only after all the other variables and secrets are configured.
 
 If deployment is not enabled, the pipeline will still build, test and publish the container image.
 
@@ -213,7 +226,7 @@ The deployment verification expects:
 
 Update the validation and deployment workflows if your application uses a different interface.
 
-Additional applications can be hosted by configuring separate Coolify resources, local ports, private HTTPS routes and repository deployment credentials.
+For a second application, use a separate GitHub repository, Coolify resource and host port (for example `127.0.0.1:8002:8000`). Configure a separate Serve HTTPS port and use that address as its `APP_URL`. Add the HTTPS port to the CI grants and policy tests in Tailscale; keep all internal ports private. Repeat steps 5–8 for each application.
 
 ## Project status
 

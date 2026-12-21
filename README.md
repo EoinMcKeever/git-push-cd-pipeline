@@ -221,7 +221,6 @@ The pipeline has been tested on a working hosting PC, including automated deploy
 
 Deployment has also been tested using a separate GitHub repository on the same hosting infrastructure.
 
-The consolidated host installation scripts are awaiting fresh-hardware validation.
 
 See the [acceptance testing checklist](host/TESTING.md).
 

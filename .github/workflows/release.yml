@@ -80,7 +80,7 @@ jobs:
     needs: release
     if: needs.release.outputs.promoted == 'true' && vars.DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
 
     permissions:
       id-token: write
@@ -94,6 +94,7 @@ jobs:
           tags: tag:ci
 
       - name: Trigger Coolify deployment
+        id: trigger_deployment
         env:
           COOLIFY_URL: ${{ vars.COOLIFY_URL }}
           COOLIFY_APP_UUID: ${{ vars.COOLIFY_APP_UUID }}
@@ -119,3 +120,83 @@ jobs:
               exit 1
             }
           echo "Coolify queued deployment $DEPLOYMENT_UUID"
+          echo "deployment_uuid=$DEPLOYMENT_UUID" >> "$GITHUB_OUTPUT"
+
+      - name: Wait for Coolify deployment
+        env:
+          COOLIFY_URL: ${{ vars.COOLIFY_URL }}
+          COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
+          DEPLOYMENT_UUID: ${{ steps.trigger_deployment.outputs.deployment_uuid }}
+        run: |
+          set -euo pipefail
+
+          for attempt in $(seq 1 30); do
+            RESPONSE=$(curl --fail --silent --show-error \
+              --proto '=https' \
+              --connect-timeout 5 \
+              --max-time 10 \
+              "${COOLIFY_URL%/}/api/v1/deployments/$DEPLOYMENT_UUID" \
+              --header "Authorization: Bearer $COOLIFY_TOKEN")
+
+            STATUS=$(jq -er '.status' <<< "$RESPONSE")
+
+            echo "Attempt $attempt/30: $STATUS"
+
+            case "$STATUS" in
+              finished)
+                echo "Coolify deployment completed successfully."
+                exit 0
+                ;;
+              failed|cancelled*)
+                echo "::error::Deployment $STATUS"
+                exit 1
+                ;;
+              queued|in_progress)
+                sleep 5
+                ;;
+              *)
+                echo "::error::Unexpected deployment status: $STATUS"
+                exit 1
+                ;;
+            esac
+          done
+
+          echo "::error::Deployment verification timed out."
+          exit 1  
+
+      - name: Verify deployed application
+        env:
+          APP_URL: ${{ vars.APP_URL }}
+          EXPECTED_REVISION: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+
+          : "${APP_URL:?Missing APP_URL}"
+
+          for attempt in $(seq 1 12); do
+            echo "Verification attempt $attempt/12"
+
+            if HEALTH=$(curl -fsS --proto '=https' \
+              --connect-timeout 5 --max-time 10 \
+              "${APP_URL%/}/health") &&
+              jq -e '.status == "healthy"' <<< "$HEALTH" > /dev/null &&
+              RESPONSE=$(curl -fsS --proto '=https' \
+                --connect-timeout 5 --max-time 10 \
+                "${APP_URL%/}/") &&
+              ACTUAL_REVISION=$(jq -er '.revision' <<< "$RESPONSE"); then
+
+              echo "Expected revision: $EXPECTED_REVISION"
+              echo "Deployed revision: $ACTUAL_REVISION"
+
+              if [ "$ACTUAL_REVISION" = "$EXPECTED_REVISION" ]; then
+                echo "Deployment verified successfully."
+                exit 0
+              fi
+            fi
+
+            sleep 5
+          done
+
+          echo "::error::Application unhealthy or incorrect revision deployed."
+          exit 1
+        

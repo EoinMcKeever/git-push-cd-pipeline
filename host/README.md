@@ -138,7 +138,7 @@ Expected: 15/15 passed, zero failures and zero skipped checks. Resolve all failu
 
 Once all host verification checks and the remote reboot test pass, the hosting infrastructure is ready.
 
-Return to the [main README](../README.md) for the application deployment instructions covering GitHub Actions, GitHub Container Registry (GHCR), Coolify application registration and Tailscale workload identity. These instructions are being finalized separately.
+Return to the [main README](../README.md) for the application deployment instructions covering GitHub Actions, GitHub Container Registry (GHCR), Coolify application registration and Tailscale workload identity.
 
 Host installation is a one-time process. Additional applications can be deployed without reinstalling the hosting infrastructure.
 

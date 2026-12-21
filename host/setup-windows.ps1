@@ -20,6 +20,20 @@ function Install-Package($Id) {
         throw "Installation failed: $Id"
     }
 }
+if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+    throw 'Install or update Microsoft App Installer first.'
+}
+if (-not (Get-Command wsl.exe -ErrorAction SilentlyContinue)) {
+    throw 'Windows Subsystem for Linux is unavailable. Enable Windows updates and WSL.'
+}
+$distros = ((wsl.exe --list --quiet 2>$null) -join "`n") -replace "`0", ''
+if ($LASTEXITCODE -ne 0 -or $distros -notmatch '(?m)^\s*Ubuntu\s*$') {
+    wsl.exe --install -d Ubuntu
+    if ($LASTEXITCODE -ne 0) { throw 'WSL or Ubuntu installation failed.' }
+    Write-Host 'Restart Windows if requested, initialise Ubuntu, then rerun this script.'
+    exit 0
+}
+
 wsl.exe --set-default-version 2
 if ($LASTEXITCODE -ne 0) { throw 'Cannot set WSL2 default.' }
 wsl.exe -d Ubuntu --exec /bin/true
